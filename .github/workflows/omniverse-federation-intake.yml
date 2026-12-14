@@ -22,6 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Validate and record federation receipt
+        id: receipt
         env:
           BRIEF: ${{ inputs.brief }}
           EVENT: ${{ github.event_name }}
@@ -78,12 +79,16 @@ jobs:
               json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
               encoding="utf-8"
           )
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"receipt_path={receipt_path.as_posix()}\\n")
           print(f"Receipt written: {receipt_path}")
           PY
       - name: Commit receipt
+        env:
+          RECEIPT_PATH: ${{ steps.receipt.outputs.receipt_path }}
         run: |
           git config user.name "Omniverse Automission"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add automation/inbox federation/inbox
+          git add -- "$RECEIPT_PATH"
           git diff --cached --quiet || git commit -m "Record federation intake receipt"
           git push
