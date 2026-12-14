@@ -38,7 +38,7 @@ jobs:
           steps = document["jobs"]["intake"]["steps"]
           intake_step = next(step for step in steps if step.get("id") == "receipt")
           script = intake_step["run"]
-          body = script.split("python - <<'PY'\\n", 1)[1].rsplit("\\nPY", 1)[0]
+          body = script.split("python - <<'PY'\n", 1)[1].rsplit("\nPY", 1)[0]
           compile(body, str(workflow_path), "exec")
 
           with tempfile.TemporaryDirectory() as directory:
