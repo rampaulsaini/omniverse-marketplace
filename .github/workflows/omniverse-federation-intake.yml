@@ -2,7 +2,9 @@ name: Omniverse Federation Intake
 
 on:
   repository_dispatch:
-    types: [omniverse_federation_job]
+    types:
+      - omniverse_federation_job
+      - shirmani_automission_request
   workflow_dispatch:
     inputs:
       brief:
@@ -19,26 +21,69 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - name: Record federation receipt
+      - name: Validate and record federation receipt
         env:
           BRIEF: ${{ inputs.brief }}
           EVENT: ${{ github.event_name }}
+          EVENT_TYPE: ${{ github.event.action }}
           SOURCE: ${{ github.event.client_payload.source_repository }}
+          SOURCE_WORKFLOW: ${{ github.event.client_payload.source_workflow }}
+          SOURCE_RUN_ID: ${{ github.event.client_payload.source_run_id }}
           MODE: ${{ github.event.client_payload.automation_mode }}
+          REQUESTED_RECEIPT_PATH: ${{ github.event.client_payload.receipt_path }}
+          FORMAT: ${{ github.event.client_payload.format }}
         run: |
           set -euo pipefail
-          mkdir -p federation/inbox
           python - <<'PY'
           import json, os
           from datetime import datetime, timezone
-          stamp=datetime.now(timezone.utc)
-          payload={"schema_version":1,"received_at":stamp.isoformat(),"event":os.getenv("EVENT",""),"source_repository":os.getenv("SOURCE") or "manual","automation_mode":os.getenv("MODE") or "MANUAL","brief":os.getenv("BRIEF",""),"status":"RECEIVED","policies":{"no_secret_exposure":True,"no_untrusted_execution":True,"human_review_before_irreversible_action":True}}
-          with open("federation/inbox/"+stamp.strftime("%Y%m%dT%H%M%SZ")+".json","w",encoding="utf-8") as f: json.dump(payload,f,ensure_ascii=False,indent=2)
+          from pathlib import Path
+
+          event_type = os.getenv("EVENT_TYPE", "")
+          source_run_id = os.getenv("SOURCE_RUN_ID", "")
+          requested = os.getenv("REQUESTED_RECEIPT_PATH", "")
+          if event_type == "shirmani_automission_request":
+              if not source_run_id.isdigit():
+                  raise SystemExit("SRI receipt requires a numeric source_run_id")
+              if (not requested.startswith("automation/inbox/") or
+                  requested.startswith("/") or ".." in Path(requested).parts or
+                  not requested.endswith(".json")):
+                  raise SystemExit("SRI receipt_path must be a safe automation/inbox/*.json path")
+              receipt_path = Path(requested)
+          else:
+              stamp_name = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+              receipt_path = Path("federation/inbox") / (stamp_name + ".json")
+
+          receipt_path.parent.mkdir(parents=True, exist_ok=True)
+          payload = {
+              "schema_version": 1,
+              "received_at": datetime.now(timezone.utc).isoformat(),
+              "event": os.getenv("EVENT", ""),
+              "event_type": event_type,
+              "source_repository": os.getenv("SOURCE") or "manual",
+              "source_workflow": os.getenv("SOURCE_WORKFLOW", ""),
+              "source_run_id": source_run_id,
+              "automation_mode": os.getenv("MODE") or "MANUAL",
+              "brief": os.getenv("BRIEF", ""),
+              "format": os.getenv("FORMAT", ""),
+              "status": "RECEIVED",
+              "independent_verification_claim": False,
+              "policies": {
+                  "no_secret_exposure": True,
+                  "no_untrusted_execution": True,
+                  "human_review_before_irreversible_action": True
+              }
+          }
+          receipt_path.write_text(
+              json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+              encoding="utf-8"
+          )
+          print(f"Receipt written: {receipt_path}")
           PY
       - name: Commit receipt
         run: |
           git config user.name "Omniverse Automission"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add federation/inbox
-          git diff --cached --quiet || git commit -m "Record Omniverse federation intake"
+          git add automation/inbox federation/inbox
+          git diff --cached --quiet || git commit -m "Record federation intake receipt"
           git push
