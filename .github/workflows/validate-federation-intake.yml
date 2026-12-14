@@ -1,0 +1,76 @@
+name: Validate Federation Intake Contract
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/omniverse-federation-intake.yml"
+      - ".github/workflows/validate-federation-intake.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate workflow syntax and receipt contract
+        run: |
+          python -m pip install --disable-pip-version-check pyyaml
+          python - <<'PY'
+          import json
+          import os
+          import subprocess
+          import sys
+          import tempfile
+          from pathlib import Path
+          import yaml
+
+          workflow_path = Path(".github/workflows/omniverse-federation-intake.yml")
+          document = yaml.load(workflow_path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+          events = document.get("on", {}).get("repository_dispatch", {}).get("types", [])
+          assert "shirmani_automission_request" in events, "SRI repository_dispatch event is missing"
+          steps = document["jobs"]["intake"]["steps"]
+          intake_step = next(step for step in steps if step.get("id") == "receipt")
+          script = intake_step["run"]
+          body = script.split("python - <<'PY'\\n", 1)[1].rsplit("\\nPY", 1)[0]
+          compile(body, str(workflow_path), "exec")
+
+          with tempfile.TemporaryDirectory() as directory:
+              root = Path(directory)
+              output = root / "github_output"
+              env = os.environ.copy()
+              env.update({
+                  "EVENT_TYPE": "shirmani_automission_request",
+                  "SOURCE_RUN_ID": "123456789",
+                  "REQUESTED_RECEIPT_PATH": "automation/inbox/yatharth-studio-request-123456789.json",
+                  "SOURCE": "rampaulsaini/sri",
+                  "SOURCE_WORKFLOW": "SRI Automission",
+                  "MODE": "CONTINUOUS",
+                  "BRIEF": "contract test",
+                  "FORMAT": "animated-film",
+                  "EVENT": "repository_dispatch",
+                  "GITHUB_OUTPUT": str(output),
+              })
+              result = subprocess.run([sys.executable, "-c", body], cwd=root, env=env, capture_output=True, text=True)
+              assert result.returncode == 0, result.stderr
+              receipt_path = root / env["REQUESTED_RECEIPT_PATH"]
+              receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+              assert receipt["status"] == "RECEIVED"
+              assert receipt["source_run_id"] == "123456789"
+              assert receipt["independent_verification_claim"] is False
+              assert f"receipt_path={env['REQUESTED_RECEIPT_PATH']}" in output.read_text(encoding="utf-8")
+
+              env["REQUESTED_RECEIPT_PATH"] = "../outside.json"
+              env["GITHUB_OUTPUT"] = str(root / "invalid_output")
+              invalid = subprocess.run([sys.executable, "-c", body], cwd=root, env=env, capture_output=True, text=True)
+              assert invalid.returncode != 0, "Unsafe receipt path was accepted"
+              assert not (root.parent / "outside.json").exists()
+
+          print("FEDERATION_INTAKE_CONTRACT_OK")
+          PY
