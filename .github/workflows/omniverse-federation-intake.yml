@@ -80,7 +80,7 @@ jobs:
               encoding="utf-8"
           )
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write(f"receipt_path={receipt_path.as_posix()}\\n")
+              output.write(f"receipt_path={receipt_path.as_posix()}\n")
           print(f"Receipt written: {receipt_path}")
           PY
       - name: Commit receipt
