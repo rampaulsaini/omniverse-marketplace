@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "received_at": "2026-12-18T22:02:11.282479+00:00",
+  "event": "repository_dispatch",
+  "event_type": "shirmani_automission_request",
+  "source_repository": "rampaulsaini/Shirmani-Research-Institute-Shirmani-Research-Institute-",
+  "source_workflow": "SHIRMANI Inter-Repository Automission Orchestrator",
+  "source_run_id": "50396653488",
+  "automation_mode": "CONTINUOUS",
+  "brief": "",
+  "format": "animated-film",
+  "status": "RECEIVED",
+  "independent_verification_claim": false,
+  "policies": {
+    "no_secret_exposure": true,
+    "no_untrusted_execution": true,
+    "human_review_before_irreversible_action": true
+  }
+}
